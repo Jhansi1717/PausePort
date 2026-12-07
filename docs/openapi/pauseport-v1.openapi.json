@@ -1,0 +1,630 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "PausePort API",
+    "version": "1.0.0-stage-b-draft",
+    "description": "Proposed Stage B REST API contract for PausePort Discover, PausePort Pass, Partner Portal, and Admin Portal. Not yet executed against live runtime."
+  },
+  "servers": [
+    {
+      "url": "/api/v1",
+      "description": "Node.js Modular Monolith REST Base Path"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "FirebaseBearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "Firebase Authentication ID Token verified server-side by Firebase Admin SDK. Roles enforced from PostgreSQL."
+      }
+    },
+    "schemas": {
+      "VerificationStatus": {
+        "type": "string",
+        "enum": ["UNVERIFIED", "PENDING_VERIFICATION", "VERIFIED", "REJECTED", "SUSPENDED"]
+      },
+      "InformationFreshness": {
+        "type": "string",
+        "enum": ["FRESH", "AGING", "STALE", "DISPUTED", "UNAVAILABLE"]
+      },
+      "OperatingStatus": {
+        "type": "string",
+        "enum": ["OPEN", "CLOSED", "TEMPORARILY_CLOSED", "UNKNOWN"]
+      },
+      "WalkInAvailability": {
+        "type": "string",
+        "enum": ["AVAILABLE", "LIMITED", "FULL", "CLOSED", "UNKNOWN"]
+      },
+      "ReservationEligibility": {
+        "type": "string",
+        "enum": ["ELIGIBLE", "PUBLIC_DISCOVERY_ONLY", "NO_ACTIVE_OFFER", "UNVERIFIED_BLOCKED", "SUSPENDED_BLOCKED", "AT_CAPACITY"]
+      },
+      "MlPredictionStatus": {
+        "type": "string",
+        "enum": ["AVAILABLE", "UNAVAILABLE_INSUFFICIENT_DATA", "UNAVAILABLE_NO_APPROVED_MODEL", "UNAVAILABLE_SERVICE_DOWN", "NOT_APPLICABLE"]
+      },
+      "ReservationStatus": {
+        "type": "string",
+        "enum": ["CONFIRMED", "CHECKED_IN", "CANCELLED_BY_USER", "CANCELLED_BY_PARTNER", "EXPIRED", "NO_SHOW"]
+      },
+      "AccessOutcome": {
+        "type": "string",
+        "enum": ["UNKNOWN", "SUCCESSFUL_ACCESS", "FAILED_ACCESS", "NO_SHOW", "CANCELLED"]
+      },
+      "AmenityCode": {
+        "type": "string",
+        "enum": ["SEATING", "CHARGING", "DRINKING_WATER", "WIFI", "RESTROOM"]
+      },
+      "ErrorEnvelope": {
+        "type": "object",
+        "required": ["request_id", "error"],
+        "properties": {
+          "request_id": { "type": "string" },
+          "error": {
+            "type": "object",
+            "required": ["code", "message"],
+            "properties": {
+              "code": { "type": "string" },
+              "message": { "type": "string" },
+              "details": { "type": "object", "additionalProperties": true }
+            }
+          }
+        }
+      },
+      "FacilityStates": {
+        "type": "object",
+        "required": [
+          "verification_status",
+          "information_freshness",
+          "operating_status",
+          "walk_in_availability",
+          "reservation_eligibility",
+          "ml_prediction_status"
+        ],
+        "properties": {
+          "verification_status": { "$ref": "#/components/schemas/VerificationStatus" },
+          "information_freshness": { "$ref": "#/components/schemas/InformationFreshness" },
+          "operating_status": { "$ref": "#/components/schemas/OperatingStatus" },
+          "walk_in_availability": { "$ref": "#/components/schemas/WalkInAvailability" },
+          "reservation_eligibility": { "$ref": "#/components/schemas/ReservationEligibility" },
+          "ml_prediction_status": { "$ref": "#/components/schemas/MlPredictionStatus" }
+        }
+      },
+      "FacilitySummary": {
+        "type": "object",
+        "required": ["id", "venue_id", "name", "ownership_type", "distance_meters", "states", "amenities"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "venue_id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "ownership_type": { "type": "string", "enum": ["PUBLIC", "PARTNER"] },
+          "distance_meters": { "type": "number", "minimum": 0 },
+          "states": { "$ref": "#/components/schemas/FacilityStates" },
+          "amenities": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/AmenityCode" }
+          },
+          "freshness_meta": {
+            "type": "object",
+            "properties": {
+              "policy_key": { "type": "string" },
+              "last_static_verified_at": { "type": ["string", "null"], "format": "date-time" },
+              "last_observation_at": { "type": ["string", "null"], "format": "date-time" },
+              "verification_source": { "type": "string" }
+            }
+          },
+          "ml_prediction": {
+            "type": "object",
+            "properties": {
+              "probability": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+              "model_version": { "type": ["string", "null"] }
+            }
+          }
+        }
+      },
+      "CreateReservationRequest": {
+        "type": "object",
+        "required": ["access_offer_id", "start_at"],
+        "properties": {
+          "access_offer_id": { "type": "string", "format": "uuid" },
+          "start_at": { "type": "string", "format": "date-time" }
+        }
+      },
+      "ReservationResponse": {
+        "type": "object",
+        "required": ["id", "venue_id", "facility_id", "access_offer_id", "capacity_pool_id", "start_at", "end_at", "bucket_count", "status", "access_outcome"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "venue_id": { "type": "string", "format": "uuid" },
+          "facility_id": { "type": "string", "format": "uuid" },
+          "access_offer_id": { "type": "string", "format": "uuid" },
+          "capacity_pool_id": { "type": "string", "format": "uuid" },
+          "start_at": { "type": "string", "format": "date-time" },
+          "end_at": { "type": "string", "format": "date-time" },
+          "bucket_count": { "type": "integer", "enum": [1, 2, 4] },
+          "grace_expires_at": { "type": "string", "format": "date-time" },
+          "status": { "$ref": "#/components/schemas/ReservationStatus" },
+          "access_outcome": { "$ref": "#/components/schemas/AccessOutcome" },
+          "checked_in_at": { "type": ["string", "null"], "format": "date-time" },
+          "qr_token": {
+            "type": ["string", "null"],
+            "description": "Returned ONLY once upon creation or rotation; never re-fetched."
+          },
+          "qr_expires_at": { "type": ["string", "null"], "format": "date-time" }
+        }
+      }
+    }
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "summary": "Liveness check",
+        "responses": { "200": { "description": "Process alive" } }
+      }
+    },
+    "/ready": {
+      "get": {
+        "summary": "Database readiness check",
+        "responses": {
+          "200": { "description": "PostgreSQL reachable" },
+          "503": { "description": "Database unreachable" }
+        }
+      }
+    },
+    "/auth/me": {
+      "get": {
+        "summary": "Get or sync canonical user profile and PostgreSQL RBAC scopes",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "responses": {
+          "200": { "description": "User profile and authoritative role scopes" },
+          "401": { "description": "Invalid or missing Firebase ID token" }
+        }
+      }
+    },
+    "/discover/facilities": {
+      "get": {
+        "summary": "Geospatial discovery with PostGIS filtering and deterministic ranking",
+        "parameters": [
+          { "name": "lat", "in": "query", "required": true, "schema": { "type": "number", "minimum": -90, "maximum": 90 } },
+          { "name": "lng", "in": "query", "required": true, "schema": { "type": "number", "minimum": -180, "maximum": 180 } },
+          { "name": "radius_m", "in": "query", "schema": { "type": "integer", "default": 1000, "minimum": 100, "maximum": 5000 } },
+          { "name": "amenities", "in": "query", "schema": { "type": "string" }, "description": "Comma-separated AmenityCode values" },
+          { "name": "duration_minutes", "in": "query", "schema": { "type": "integer", "enum": [15, 30, 60] } },
+          { "name": "pricing_model", "in": "query", "schema": { "type": "string", "enum": ["FREE", "PAY_AT_VENUE"] } },
+          { "name": "reservable_only", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "quiet", "in": "query", "schema": { "type": "boolean" } },
+          { "name": "step_free", "in": "query", "schema": { "type": "boolean" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ranked list of eligible facilities with 6 orthogonal states",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "request_id": { "type": "string" },
+                    "data": {
+                      "type": "array",
+                      "items": { "$ref": "#/components/schemas/FacilitySummary" }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": { "description": "Zod query validation failure" }
+        }
+      }
+    },
+    "/discover/nl-search": {
+      "post": {
+        "summary": "Gemini structured NL intent extraction + deterministic PostGIS search",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["query", "lat", "lng"],
+                "properties": {
+                  "query": { "type": "string", "minLength": 2, "maxLength": 300 },
+                  "lat": { "type": "number" },
+                  "lng": { "type": "number" }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "Validated extracted intent + ranked PostGIS results" },
+          "422": { "description": "AI extraction unavailable/invalid; fallback prompt returned" }
+        }
+      }
+    },
+    "/facilities/{facilityId}": {
+      "get": {
+        "summary": "Detailed facility view with orthogonal states, hours, and active offers",
+        "parameters": [
+          { "name": "facilityId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Facility details" },
+          "404": { "description": "Facility not found" }
+        }
+      }
+    },
+    "/facilities/{facilityId}/reports": {
+      "post": {
+        "summary": "Report inaccurate or unsuitable facility information",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "facilityId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["report_type", "description"],
+                "properties": {
+                  "report_type": { "type": "string", "enum": ["WRONG_HOURS", "AMENITY_MISSING", "CLOSED_UNEXPECTEDLY", "RESTROOM_UNAUTHORIZED_OR_CLOSED", "INACCURATE_RULES", "OTHER"] },
+                  "description": { "type": "string", "minLength": 5, "maxLength": 1000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Report recorded" } }
+      }
+    },
+    "/reservations": {
+      "post": {
+        "summary": "Create idempotent, capacity-locked pass reservation on a shared pool",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "Idempotency-Key", "in": "header", "required": true, "schema": { "type": "string", "minLength": 8, "maxLength": 128 } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreateReservationRequest" } }
+          }
+        },
+        "responses": {
+          "201": { "description": "Reservation created with single-use QR secret" },
+          "409": { "description": "Insufficient capacity, overlapping user pass, or idempotency payload mismatch" }
+        }
+      }
+    },
+    "/reservations/me": {
+      "get": {
+        "summary": "List authenticated consumer's reservations",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "responses": { "200": { "description": "Consumer reservation list" } }
+      }
+    },
+    "/reservations/{reservationId}": {
+      "get": {
+        "summary": "Get reservation details (authorized owner, venue staff/owner, or admin)",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "reservationId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Reservation record" },
+          "403": { "description": "Forbidden" }
+        }
+      }
+    },
+    "/reservations/{reservationId}/rotate-qr": {
+      "post": {
+        "summary": "Atomically revoke active QR credential and issue a new single-use QR secret",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "reservationId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Rotated QR secret returned once" },
+          "409": { "description": "Reservation not in CONFIRMED state or expired" }
+        }
+      }
+    },
+    "/reservations/{reservationId}/cancel": {
+      "post": {
+        "summary": "Cancel reservation before check-in/cutoff and release remaining 15-min buckets",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "reservationId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": { "description": "Reservation cancelled and buckets released" },
+          "409": { "description": "Already checked in or past cancellation cutoff" }
+        }
+      }
+    },
+    "/reservations/{reservationId}/access-outcome": {
+      "post": {
+        "summary": "Record post-arrival access outcome (SUCCESSFUL_ACCESS or FAILED_ACCESS) distinct from QR check-in",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "reservationId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["outcome"],
+                "properties": {
+                  "outcome": { "type": "string", "enum": ["SUCCESSFUL_ACCESS", "FAILED_ACCESS"] },
+                  "failure_reason": { "type": "string", "enum": ["FULL", "CLOSED", "STAFF_DENIED", "AMENITY_BROKEN", "OTHER"] },
+                  "notes": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Outcome recorded; nearby alternatives included on FAILED_ACCESS" } }
+      }
+    },
+    "/partner/organizations": {
+      "post": {
+        "summary": "Create partner organization and assign creator as OWNER",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "contact_email"],
+                "properties": {
+                  "name": { "type": "string", "minLength": 2, "maxLength": 150 },
+                  "legal_name": { "type": "string", "maxLength": 200 },
+                  "contact_email": { "type": "string", "format": "email" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Partner organization created (PENDING_VERIFICATION)" } }
+      }
+    },
+    "/partner/venues": {
+      "post": {
+        "summary": "Create venue under owned partner organization",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["partner_org_id", "name", "address_line", "city", "timezone", "lat", "lng"],
+                "properties": {
+                  "partner_org_id": { "type": "string", "format": "uuid" },
+                  "name": { "type": "string" },
+                  "address_line": { "type": "string" },
+                  "city": { "type": "string" },
+                  "timezone": { "type": "string" },
+                  "lat": { "type": "number", "minimum": -90, "maximum": 90 },
+                  "lng": { "type": "number", "minimum": -180, "maximum": 180 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Venue created (PENDING_VERIFICATION)" } }
+      }
+    },
+    "/partner/venues/{venueId}/facilities": {
+      "post": {
+        "summary": "Create facility, amenities, and weekly operating hours under owned venue",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "venueId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "201": { "description": "Facility created (PENDING_VERIFICATION)" } }
+      }
+    },
+    "/partner/facilities/{facilityId}/capacity-pools": {
+      "post": {
+        "summary": "Create shared physical capacity pool for a facility",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "facilityId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["name", "default_capacity"],
+                "properties": {
+                  "name": { "type": "string" },
+                  "default_capacity": { "type": "integer", "minimum": 0, "maximum": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Capacity pool created" } }
+      }
+    },
+    "/partner/facilities/{facilityId}/offers": {
+      "post": {
+        "summary": "Create 15/30/60-minute access offer bound to a shared capacity pool",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "facilityId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["capacity_pool_id", "title", "duration_minutes", "pricing_model", "price_minor_units", "inclusions_text", "restrictions_text"],
+                "properties": {
+                  "capacity_pool_id": { "type": "string", "format": "uuid" },
+                  "title": { "type": "string" },
+                  "duration_minutes": { "type": "integer", "enum": [15, 30, 60] },
+                  "pricing_model": { "type": "string", "enum": ["FREE", "PAY_AT_VENUE"] },
+                  "price_minor_units": { "type": "integer", "minimum": 0 },
+                  "inclusions_text": { "type": "string" },
+                  "restrictions_text": { "type": "string" }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Access offer created" } }
+      }
+    },
+    "/partner/venues/{venueId}/staff": {
+      "post": {
+        "summary": "Assign or revoke venue-scoped VENUE_STAFF permissions",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "venueId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "Staff assignment updated" } }
+      }
+    },
+    "/partner/venues/{venueId}/reservations": {
+      "get": {
+        "summary": "View reservation queue for assigned or owned venue (PII-minimized)",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "venueId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "Venue reservation queue" } }
+      }
+    },
+    "/partner/venues/{venueId}/check-in": {
+      "post": {
+        "summary": "Authorized staff/owner atomic single-use QR verification",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "venueId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["qr_token"],
+                "properties": {
+                  "qr_token": { "type": "string", "minLength": 16, "maxLength": 256 }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "QR consumed; reservation marked CHECKED_IN; access_outcome remains UNKNOWN" },
+          "403": { "description": "Not authorized for venue" },
+          "409": { "description": "Token already used, revoked, expired, or wrong venue" }
+        }
+      }
+    },
+    "/partner/facilities/{facilityId}/observations": {
+      "post": {
+        "summary": "Log walk-in availability/occupancy observation",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "facilityId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["walk_in_status"],
+                "properties": {
+                  "walk_in_status": { "type": "string", "enum": ["AVAILABLE", "LIMITED", "FULL", "CLOSED"] },
+                  "occupied_count": { "type": "integer", "minimum": 0 },
+                  "total_count": { "type": "integer", "minimum": 1 },
+                  "observed_at": { "type": "string", "format": "date-time" },
+                  "notes": { "type": "string", "maxLength": 500 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "201": { "description": "Observation appended" } }
+      }
+    },
+    "/admin/facilities/{facilityId}/verify": {
+      "post": {
+        "summary": "Admin verification, suspension, and independent restroom authorization gate",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "facilityId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["verification_status", "verification_notes"],
+                "properties": {
+                  "verification_status": { "$ref": "#/components/schemas/VerificationStatus" },
+                  "restroom_authorized": { "type": "boolean" },
+                  "restroom_verified": { "type": "boolean" },
+                  "verification_notes": { "type": "string", "minLength": 5, "maxLength": 1000 }
+                }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Facility verification updated and audited" } }
+      }
+    },
+    "/admin/reports": {
+      "get": {
+        "summary": "List facility inaccuracy and failed-access moderation queue",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "responses": { "200": { "description": "Moderation report queue" } }
+      }
+    },
+    "/admin/reports/{reportId}/resolve": {
+      "post": {
+        "summary": "Resolve or dismiss moderation report with audit notes",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "parameters": [
+          { "name": "reportId", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": { "200": { "description": "Report resolved" } }
+      }
+    },
+    "/admin/freshness-policies": {
+      "get": {
+        "summary": "List configurable freshness policies",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "responses": { "200": { "description": "Policy configurations" } }
+      },
+      "put": {
+        "summary": "Create or update a configurable freshness policy",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "responses": { "200": { "description": "Policy saved" } }
+      }
+    },
+    "/admin/audit-logs": {
+      "get": {
+        "summary": "Query immutable security and moderation audit logs",
+        "security": [{ "FirebaseBearerAuth": [] }],
+        "responses": { "200": { "description": "Audit log records" } }
+      }
+    }
+  }
+}
